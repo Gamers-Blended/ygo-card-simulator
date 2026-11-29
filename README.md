@@ -18,6 +18,10 @@ Stage 1
 - To try demo:
 ```
 ~/Qt/Tools/CMake/bin/cmake --build build/cli && ./build/cli/odds_demo
+// or
+odds_demo <config> [packs] [seed]
+./build/cli/odds_demo data/LOB.json
+./build/cli/odds_demo data/LOB.json 3 12345
 ```
 - To run tests:
 ```
