@@ -52,17 +52,26 @@ std::optional<T> parseNumber(std::string_view text)
     return value;
 }
 
+// Packs listed one by one; the rest are only counted, so 100,000 packs don't print 100,000 lines
+constexpr int kMaxPacksListed = 10;
+
+// A chance written the way packs advertise it, e.g. 1/36 -> "1 in 36.00"
+std::string oneIn(double probability)
+{
+    // A chance of exactly 0 (a remainder, or a rarity that never came up) would be "1 in inf"
+    if (probability <= 0.0) {
+        return "never";
+    }
+    return std::format("1 in {:.2f}", 1.0 / probability);
+}
+
 // Prints a slot's probabilities, plus each as "1 in N" so it can be checked against printed odds
 void printSlot(const odds::SlotTable& slot)
 {
     std::cout << "  Slot " << slot.slotIndex << ":\n";
     for (const auto& entry : slot.entries) {
-        std::cout << std::format("    {}: {:.2f}%", entry.rarity, entry.probability * 100);
-        // A remainder can come out as exactly 0; 1 / 0 would print "inf"
-        if (entry.probability > 0.0) {
-            std::cout << std::format(" (1 in {:.2f})", 1.0 / entry.probability);
-        }
-        std::cout << '\n';
+        std::cout << std::format("    {}: {:.2f}% ({})\n", entry.rarity, entry.probability * 100,
+                                 oneIn(entry.probability));
     }
 }
 
@@ -75,38 +84,53 @@ void runDemo(const odds::PackConfig& config, int packCount, std::uint32_t seed)
         printSlot(slot);
     }
 
-    // Roll each guarantee slot many times and compare how often each rarity came up with its odds
-    // One PackOpener for the whole run: it's seeded once, never per roll
+    // 1 PackOpener for the whole run: it's seeded once, never per pack
     // Same seed, same config and same compiler give exactly the same output
     std::cout << "\nSeed: " << seed << " (pass it as the last argument to repeat this run)\n";
     odds::PackOpener opener{seed};
-    constexpr int kRolls = 36000;
 
-    for (const auto& slot : config.guaranteeSlots) {
-        std::map<std::string, int> counts; // rarity -> how many times it was rolled
-        for (int i = 0; i < kRolls; ++i) {
-            ++counts[opener.rollSlot(slot)];
-        }
+    // slot index -> (rarity -> how many packs had it in that slot)
+    // Counted per slot because advertised odds are per slot; a rarity never pulled stays absent
+    std::map<int, std::map<std::string, int>> counts;
 
-        std::cout << "\nRolled slot " << slot.slotIndex << " " << kRolls << " times:\n";
-        for (const auto& entry : slot.entries) {
-            const int count = counts[entry.rarity];
-            const double observed = 100.0 * count / kRolls;
-            std::cout << std::format("    {}: {} ({:.2f}%, expected {:.2f}%)\n", entry.rarity, count, observed,
-                                     entry.probability * 100);
-        }
-    }
-
-    // Open whole packs with the same opener, so the RNG carries on from the rolls above
     std::cout << "\nOpening " << packCount << " " << config.setCode << " packs:\n";
     for (int i = 1; i <= packCount; ++i) {
         const std::vector<std::string> pack = opener.openPack(config);
 
-        std::cout << "  Pack " << i << ":";
-        for (const auto& rarity : pack) {
-            std::cout << " [" << rarity << "]";
+        for (const auto& slot : config.guaranteeSlots) {
+            // <slotIndex, <rarity, count>>
+            // 1st operator[]: finds (or creates) slot's map
+            // 2nd operator[]: finds (or creates) rarity's count
+            // pack is 0-indexed (slot.slotIndex - 1), slotIndex starts from 1
+            ++counts[slot.slotIndex][pack[slot.slotIndex - 1]];
         }
-        std::cout << '\n';
+
+        if (i <= kMaxPacksListed) {
+            std::cout << "  Pack " << i << ":";
+            for (const auto& rarity : pack) {
+                std::cout << " [" << rarity << "]";
+            }
+            std::cout << '\n';
+        }
+    }
+    if (packCount > kMaxPacksListed) {
+        std::cout << "  ... and " << packCount - kMaxPacksListed << " more\n";
+    }
+
+    // How often each rarity actually came up, next to the chance the config gives it
+    // Few packs give rough numbers; try 100,000 to see them settle on the expected odds
+    std::cout << "\nTotals over " << packCount << " packs:\n";
+    for (const auto& slot : config.guaranteeSlots) {
+        std::cout << "  Slot " << slot.slotIndex << ":\n";
+        // Walk the table, not the counts, so rarities come out in config order, including any never pulled
+        for (const auto& entry : slot.entries) {
+            const int count = counts[slot.slotIndex][entry.rarity];
+            // static_cast so this is double division: int / int would round down to 0
+            const double observed = static_cast<double>(count) / packCount;
+            std::cout << std::format("    {}: {} ({:.2f}%, {}; expected {:.2f}%, {})\n", entry.rarity, count,
+                                     observed * 100, oneIn(observed), entry.probability * 100,
+                                     oneIn(entry.probability));
+        }
     }
 }
 
