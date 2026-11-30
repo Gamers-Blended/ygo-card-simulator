@@ -90,8 +90,9 @@ jobs:
 
       # Default generator: Makefiles + GCC on Linux, Visual Studio + MSVC on Windows
       # Run CMake
+      # YGO_WARNINGS_AS_ERRORS: any compiler warning in code fails the build (off for local builds)
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DYGO_WARNINGS_AS_ERRORS=ON
 
       # --config is for multi-config generators (Visual Studio); Makefiles ignore it
       # Build
@@ -105,6 +106,19 @@ jobs:
       # and CTest needs to know which configuration's tests to run. Makefiles ignore it
       - name: Unit tests
         run: ctest --test-dir build -C Release --output-on-failure
+
+      # Runs console demo end to end: loads data/LOB.json from disk, parses arguments, opens packs
+      # Step fails if odds_demo exits with non-zero code (default bash shell here runs with -e)
+      # Visual Studio puts exe in build/Release/, Makefiles put it straight in build/
+      - name: Demo smoke test
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            demo=build/Release/odds_demo.exe
+          else
+            demo=build/odds_demo
+          fi
+          "$demo" data/LOB.json 1000 1
 
       # Launch without a window
       # If app is still running when 5-second timer stops it (exit code 124), the step passes, so QML loaded

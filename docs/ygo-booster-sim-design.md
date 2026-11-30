@@ -53,7 +53,7 @@ ygoprodeck's API guide requires:
 | Persistence | SQLite (catalog + collection) + JSON (settings) | Transactional safety, queryable collection |
 | Audio | miniaudio | Single-header, no extra system deps, easy to call from C++ backend on flip/reveal events |
 | Testing | GoogleTest / Qt Test | Unit-test Odds Engine + Persistence deterministically, independent of QML |
-| CI | GitHub Actions (windows-latest, ubuntu-latest matrix) | Catch platform issues per commit; also a good early C++ learning exercise (build systems, CI config) |
+| CI | GitHub Actions (windows-latest, ubuntu-latest matrix): build, unit tests, demo and app smoke tests; compiler warnings in our code are errors in CI only (CMake option `YGO_WARNINGS_AS_ERRORS`, OFF by default) | Catch platform issues per commit; also a good early C++ learning exercise (build systems, CI config) |
 
 ## 6. Module Breakdown
 

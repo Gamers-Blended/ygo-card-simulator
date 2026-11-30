@@ -38,6 +38,17 @@ else() # GCC and Clang
     target_compile_options(ygo_warnings INTERFACE -Wall -Wextra -Wpedantic)
 endif()
 
+# OFF by default so a new compiler version's extra warning doesn't stop a local build;
+# CI turns it ON (-DYGO_WARNINGS_AS_ERRORS=ON) so new warnings can't reach main
+option(YGO_WARNINGS_AS_ERRORS "Treat compiler warnings in our code as errors" OFF)
+if(YGO_WARNINGS_AS_ERRORS)
+    if(MSVC)
+        target_compile_options(ygo_warnings INTERFACE /WX)
+    else()
+        target_compile_options(ygo_warnings INTERFACE -Werror)
+    endif()
+endif()
+
 # JSON parsing for per-set configs (data/*.json), installed by vcpkg (vcpkg.json)
 find_package(nlohmann_json CONFIG REQUIRED)
 
