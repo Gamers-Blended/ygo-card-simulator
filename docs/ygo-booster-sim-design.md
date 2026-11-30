@@ -168,6 +168,8 @@ A pack's layout is also rejected with `ConfigError` if it has no cards, if `fill
 
 **Key edge case:** seed `std::mt19937` once per session (or persist RNG state) — do not reseed per pack, or rapid "open all" clicks with a time-based seed can produce correlated results.
 
+**Same seed, same packs only on the same compiler.** `std::mt19937` produces the same raw numbers everywhere, but the standard leaves the algorithm of distributions like `std::uniform_real_distribution` up to each library, so GCC and MSVC can turn the same seed into different rolls. The unit tests therefore never check exact roll results. They use tables with a certain outcome, compare two openers given the same seed, or check that rarity frequencies over 1,000,000 rolls land within 5 standard deviations of the advertised odds. A seed printed by `odds_demo` repeats a run on the same build only.
+
 ## 8. Persistence Design
 
 - **Card catalog cache:** SQLite table, keyed by card ID + image URL hash (handles ygoprodeck art updates without orphaning cached images).
@@ -232,6 +234,11 @@ Written as incremental, independently-committable stages — each stage should e
 - [x] Save file location convention — OS-standard paths confirmed (Section 8).
 - [ ] Additional set odds tables to be supplied incrementally as they're provided — each new set should reuse the LOB schema pattern ("1 in N" odds with one remainder entry, resolved to one probability table and a single roll).
 - [x] `.gitignore` excludes the local SQLite catalog cache (`*.db`) in addition to `*.sav` — it's regenerable via Sync Service and shouldn't be committed.
+- [ ] Reject duplicate rarity names within one table at load time (currently accepted; noticed in Stage 1).
+- [ ] Which rarities are foil, per set (needed in Stage 7): likely a `foil_rarities` list in the set JSON (see "Foil is a property of rarity" in Section 7).
+- [ ] Turn on the `ygo_warnings` target (and so warnings-as-errors in CI) for the Qt app once it has real C++ code (Stage 4).
+- [ ] Move Windows CI from Qt 6.10.3 to 6.12 once aqtinstall supports Qt's new Windows download layout (see the comment in `ci.yml`).
+- [ ] Optional learning exercises from Stage 1: model `RawRarityEntry` with `std::variant`; replace the cumulative walk in `rollSlot` with `std::discrete_distribution`.
 
 ---
 *This document reflects design decisions made through planning; treat as a living reference — update it as stages are completed and decisions evolve.*
