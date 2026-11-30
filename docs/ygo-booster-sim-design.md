@@ -66,6 +66,9 @@ ygoprodeck's API guide requires:
   /persistence   -> .sav read/write, atomic writes, schema versioning
   /audio         -> SFX playback (foil reveal, card flip), triggered from C++ on QML signals
   /app           -> Main.cpp, QQmlApplicationEngine setup, context property registration
+  /odds_demo     -> Console program: loads a set config, opens packs, prints rarity totals (no Qt)
+/tests
+  /odds          -> GoogleTest suites for src/odds, one file per source file (odds_tests)
 /qml
   Main.qml            -> App shell / navigation
   BinderPage.qml       -> 3x3 grid, one binder page
@@ -188,18 +191,18 @@ A pack's layout is also rejected with `ConfigError` if it has no cards, if `fill
 
 Written as incremental, independently-committable stages — each stage should end with something that builds, runs, and can be pushed to GitHub before moving to the next. Suggested as a rough order; adjust pace as comfort with C++ grows.
 
-| Stage | Goal | New C++/tooling concepts introduced |
-|---|---|---|
-| 0 | Repo scaffold: CMake "hello world" Qt Quick window, GitHub repo + Actions CI building on Windows & Linux | CMake basics, Qt/QML project structure, CI config |
-| 1 | Odds Engine as standalone library + GoogleTest unit tests, no UI at all (console print of simulated pulls) | Classes, structs, `std::vector`, RNG (`<random>`), unit testing |
-| 2 | Sync Service: fetch + cache one set's card data + images from ygoprodeck to local SQLite/disk | HTTP client usage, JSON parsing, file I/O, error handling |
-| 3 | Collection/Persistence layer: SQLite schema, add/query owned cards, atomic save file writes | RAII, smart pointers, exception safety, SQLite C++ wrapper |
-| 4 | Basic QML binder view (static, non-paged) rendering cached card images from the collection model | Qt model/view (`QAbstractListModel`), C++/QML interop |
-| 5 | Paged flip-through binder UI | `PathView`/`SwipeView`, QML transitions |
-| 6 | Pack-opening animation (no VFX/SFX yet) — cards slide out and flip | QML `SequentialAnimation`, signals/slots between QML and C++ |
-| 7 | Sparkle VFX + SFX on foil reveal | QML `ParticleSystem`, miniaudio integration |
-| 8 | Autosave wiring + full save/load round-trip testing | Integration testing, schema versioning in practice |
-| 9 | Polish pass: multiple sets, incremental odds tables added, packaging (portable zip / AppImage) | Deployment tooling (`windeployqt`, AppImage), packaging |
+| Stage | Goal | New C++/tooling concepts introduced | Status |
+|---|---|---|---|
+| 0 | Repo scaffold: CMake "hello world" Qt Quick window, GitHub repo + Actions CI building on Windows & Linux | CMake basics, Qt/QML project structure, CI config | ✅ Done |
+| 1 | Odds Engine as standalone library + GoogleTest unit tests, no UI at all (console print of simulated pulls) | Classes, structs, `std::vector`, RNG (`<random>`), unit testing | ✅ Done |
+| 2 | Sync Service: fetch + cache one set's card data + images from ygoprodeck to local SQLite/disk | HTTP client usage, JSON parsing, file I/O, error handling |  |
+| 3 | Collection/Persistence layer: SQLite schema, add/query owned cards, atomic save file writes | RAII, smart pointers, exception safety, SQLite C++ wrapper |  |
+| 4 | Basic QML binder view (static, non-paged) rendering cached card images from the collection model | Qt model/view (`QAbstractListModel`), C++/QML interop |  |
+| 5 | Paged flip-through binder UI | `PathView`/`SwipeView`, QML transitions |  |
+| 6 | Pack-opening animation (no VFX/SFX yet) — cards slide out and flip | QML `SequentialAnimation`, signals/slots between QML and C++ |  |
+| 7 | Sparkle VFX + SFX on foil reveal | QML `ParticleSystem`, miniaudio integration |  |
+| 8 | Autosave wiring + full save/load round-trip testing | Integration testing, schema versioning in practice |  |
+| 9 | Polish pass: multiple sets, incremental odds tables added, packaging (portable zip / AppImage) | Deployment tooling (`windeployqt`, AppImage), packaging |  |
 
 ## 11. Suggested Repo & Workflow
 
