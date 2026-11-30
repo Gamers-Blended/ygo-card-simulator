@@ -1,4 +1,4 @@
-# Builds the app on Linux and Windows for every PR and every push to main
+# Builds the app and runs the unit tests on Linux and Windows for every PR and every push to main
 name: CI
 
 # When it runs: a push to main, any pull request, or by hand with "Run workflow" button
@@ -35,8 +35,42 @@ jobs:
             # https://github.com/miurahr/aqtinstall/pull/1048
             qt_version: '6.10.3'
 
+    # Job-wide environment variables, visible to every step (and to CMake, which reads $ENV{VCPKG_ROOT})
+    env:
+      # Where we clone vcpkg; CMakeLists.txt builds the toolchain file path from this
+      VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+      # Folder where vcpkg stores built packages as zip files ("binary caching"),
+      # saved between runs by the "Cache vcpkg packages" step so GoogleTest isn't rebuilt every time
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/vcpkg-binary-cache
+
     steps:
       - uses: actions/checkout@v7
+
+      # Fresh vcpkg instead of the runner's preinstalled copy: vcpkg.json's builtin-baseline is a vcpkg
+      # commit, and vcpkg reads the package versions from that commit, so the clone needs it in its history.
+      # The preinstalled copy may be older than our baseline. A full (not --depth 1) clone has every commit.
+      # bootstrap-vcpkg then downloads the vcpkg program itself (vcpkg / vcpkg.exe)
+      - name: Set up vcpkg
+        shell: bash
+        run: |
+          git clone https://github.com/microsoft/vcpkg "$VCPKG_ROOT"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            "$VCPKG_ROOT/bootstrap-vcpkg.bat" -disableMetrics
+          else
+            "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
+          fi
+          mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE" # vcpkg won't create it, and errors if it's missing
+
+      # Restores the binary cache folder at the start, saves it when the job ends
+      # key: an exact match is restored as is; it changes whenever vcpkg.json changes
+      # restore-keys: if no exact match, take the newest cache for this OS. Stale packages are harmless:
+      # vcpkg looks packages up by a hash of their version, triplet and compiler, so it just rebuilds misses
+      - name: Cache vcpkg packages
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
+          key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json') }}
+          restore-keys: vcpkg-${{ runner.os }}-
 
       # Qt Quick needs OpenGL headers on Linux (CMake error: WrapOpenGL not found)
       # Windows doesn't need it as its OpenGL headers come with Visual Studio
@@ -65,6 +99,12 @@ jobs:
       # Visual Studio builds Debug and Release from same folder, so it needs --config Release to know which one; Linux ignores flag
       - name: Build
         run: cmake --build build --config Release
+
+      # Runs the GoogleTest unit tests (odds_tests) through CTest on both OSes
+      # -C Release: same reason as --config above; Visual Studio puts the exe in build/Release/,
+      # and CTest needs to know which configuration's tests to run. Makefiles ignore it
+      - name: Unit tests
+        run: ctest --test-dir build -C Release --output-on-failure
 
       # Launch without a window
       # If app is still running when 5-second timer stops it (exit code 124), the step passes, so QML loaded
