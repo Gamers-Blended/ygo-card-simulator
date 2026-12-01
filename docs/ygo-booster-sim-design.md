@@ -38,7 +38,7 @@ ygoprodeck's API guide requires:
 | Distribution baseline | Portable zip (Windows) + AppImage (Linux) | Installer/package manager entries are a later, optional polish step |
 | Qt linking | **Dynamic linking** | Avoids LGPL static-linking obligations; use `windeployqt` / `linuxdeployqt` to bundle Qt libs alongside the exe |
 | Small dependency linking | **Static** (nlohmann/json, SQLite, miniaudio, cpr) | These are header-only or permissively licensed; static linking simplifies distribution with no licensing complications |
-| Dependency management | **vcpkg manifest mode** (`vcpkg.json`) | Reproducible, isolated per-project installs; single source of truth for local + CI builds — avoids "classic mode" version drift between machines |
+| Dependency management | **vcpkg manifest mode** (`vcpkg.json`) | Reproducible, isolated per-project installs; single source of truth for local + CI builds — avoids "classic mode" version drift between machines. GoogleTest is an optional `tests` feature, enabled by the CMake option `YGO_BUILD_TESTS` (ON by default) |
 | Sparkle VFX | **QML `ParticleSystem`** | Native QtQuick particle module, no custom shader needed for stage 7 |
 | Save file location | **OS-standard convention** — see Section 8 | Matches user expectations on each platform; avoids polluting install directory or home folder root |
 
@@ -53,7 +53,7 @@ ygoprodeck's API guide requires:
 | Persistence | SQLite (catalog + collection) + JSON (settings) | Transactional safety, queryable collection |
 | Audio | miniaudio | Single-header, no extra system deps, easy to call from C++ backend on flip/reveal events |
 | Testing | GoogleTest / Qt Test | Unit-test Odds Engine + Persistence deterministically, independent of QML |
-| CI | GitHub Actions (windows-latest, ubuntu-latest matrix) | Catch platform issues per commit; also a good early C++ learning exercise (build systems, CI config) |
+| CI | GitHub Actions (windows-latest, ubuntu-latest matrix): build, unit tests, demo and app smoke tests; compiler warnings in our code are errors in CI only (CMake option `YGO_WARNINGS_AS_ERRORS`, OFF by default) | Catch platform issues per commit; also a good early C++ learning exercise (build systems, CI config) |
 
 ## 6. Module Breakdown
 
@@ -66,6 +66,9 @@ ygoprodeck's API guide requires:
   /persistence   -> .sav read/write, atomic writes, schema versioning
   /audio         -> SFX playback (foil reveal, card flip), triggered from C++ on QML signals
   /app           -> Main.cpp, QQmlApplicationEngine setup, context property registration
+  /odds_demo     -> Console program: loads a set config, opens packs, prints rarity totals (no Qt)
+/tests
+  /odds          -> GoogleTest suites for src/odds, one file per source file (odds_tests)
 /qml
   Main.qml            -> App shell / navigation
   BinderPage.qml       -> 3x3 grid, one binder page
@@ -91,17 +94,18 @@ QML views bind to C++ models/objects exposed via `qmlRegisterType` or context pr
     {
       "slot_index": 9,
       "table": [
-        { "rarity": "Rare",  "weight": 70 },
-        { "rarity": "Super", "weight": 20 },
-        { "rarity": "Ultra", "weight": 10 }
+        { "rarity": "Ultra Rare", "odds_denominator": 12 },
+        { "rarity": "Super Rare", "odds_denominator": 6 },
+        { "rarity": "Rare",       "remainder": true }
       ]
     }
-  ],
-  "foil_chance_per_slot": 0.05
+  ]
 }
 ```
 
 Odds tables will be supplied incrementally per set — the engine should be written against this schema from the start so new sets are a data change, not a code change.
+
+**Foil is a property of rarity, not a separate roll.** There is no per-slot foil chance. Whether a pulled card is foil comes from its rarity (in LOB: Super, Ultra and Secret Rare are foil; Rare and Common are not). Since only the guarantee slot can roll a foil rarity, "at most one foil per pack" falls out of the slot model with no extra rule. If a later set has foils that replace a filler card, model that as another slot with its own table, which is still a data change.
 
 ### Set: Legend of Blue Eyes White Dragon (LOB)
 
@@ -130,18 +134,41 @@ Supplied odds (converted to per-slot probabilities for the guarantee slot):
         { "rarity": "Rare",        "remainder": true }
       ]
     }
-  ],
-  "foil_chance_per_slot": 0.05
+  ]
 }
 ```
 
-**Implementation note:** advertised "1 in N packs" odds are the *overall* chance of seeing that rarity in a pack, so the engine uses each `1/N` directly as that rarity's probability. The entry marked `"remainder": true` gets whatever probability is left over (exactly one entry per table may be the remainder). Then **one uniform roll** in `[0, 1)` picks the rarity by walking the cumulative probabilities.
+**Implementation note:** advertised "1 in N packs" odds are the *overall* chance of seeing that rarity in a pack, so the engine uses each `1/N` directly as that rarity's probability. The entry marked `"remainder": true` gets whatever probability is left over (a "1 in N" table must have exactly one remainder entry, so its chances always add up to 1). Then **one uniform roll** in `[0, 1)` picks the rarity by walking the cumulative probabilities.
 
 Do **not** model this as sequential "roll down from rarest" checks (roll 1/36 for Secret, on a miss roll 1/12 for Ultra, and so on). Each later roll only happens when the earlier ones missed, so it under-delivers every rarity after the first: Ultra comes out at (35/36)·(1/12) ≈ 8.10% (≈1:12.3) instead of 8.33%, and Super at ≈ 14.85% (≈1:6.7) instead of 16.67%.
 
-Weighted tables (like the generic example above) normalize to probabilities the same way (`weight / sum of weights`), so after loading, both config styles become the same internal probability table and use the same single-roll code path. At load time, validate that the explicit probabilities sum to at most 1, and reject the config otherwise.
+**Only "1 in N" odds are supported** (no relative weights). Every rarity printed on a pack is advertised as "1 in N", and the remainder entry covers the one rarity with no printed odds, so weights were removed in Stage 1 as unused. At load time, validate each table and reject the config (throw `ConfigError`) if:
+- it has no entries, or an entry has no rarity name;
+- a "1 in N" has N < 1;
+- it doesn't have exactly one remainder entry;
+- the "1 in N" probabilities add up to more than 1 (with a 1e-9 tolerance for floating-point rounding).
+
+Before that, the loader rejects the file itself (also `ConfigError`, with the location in the message, e.g. `guarantee_slots[0].table[2]: ...`) if it isn't valid JSON, if a field is missing, has the wrong type or is an empty string (counts and `slot_index` must be whole numbers), or if a table entry doesn't have exactly one of `odds_denominator` or `"remainder": true`. Unknown fields are ignored, so later stages can add fields without breaking older files.
+
+**Why each guarantee slot has a `slot_index`.** `filler_slots` says how many filler cards a pack has and a slot's `table` says what it can roll, but only `slot_index` says *where* in the pack that card goes (1-based). Opening a pack starts with every position as filler, then overwrites each guarantee slot's position with its rolled rarity:
+
+```
+start:   [C][C][C][C][C][C][C][C][C]   9 filler Commons
+slot 9:  [C][C][C][C][C][C][C][C][R]   position 9 overwritten with the rolled rarity
+```
+
+Writing the position in the file, rather than relying on a hidden rule like "guarantee slots go last", matters because:
+- **Reveal order:** cards flip one at a time (Section 9). In a real LOB pack the rare is the last card, and `"slot_index": 9` keeps that big reveal at the end.
+- **Several guarantee slots:** later sets may have, say, a rare slot *and* a separate foil slot. Each gets its own table and position, and mistakes (a position outside the pack, two slots claiming the same position) can be caught at load time.
+- **Data, not code:** a set that puts its rare somewhere else is a one-number change in its JSON, not a code change.
+
+(The alternative, "guarantee slots fill the last positions in listed order", would save one line per slot but hide the layout in code. It was rejected in Stage 1.)
+
+A pack's layout is also rejected with `ConfigError` if it has no cards, if `filler_slots` plus the number of guarantee slots doesn't equal `total_cards_per_pack`, or if a guarantee `slot_index` is outside the pack or used twice. Positions not claimed by a guarantee slot are filler. This check (`validatePackLayout`) runs when the config is loaded, so a bad file fails at startup with its file name in the message, and again in `openPack`, because a config built in code skips the loader and a bad `slot_index` would otherwise write outside the pack (undefined behaviour). The check is cheap, so running it twice costs nothing noticeable.
 
 **Key edge case:** seed `std::mt19937` once per session (or persist RNG state) — do not reseed per pack, or rapid "open all" clicks with a time-based seed can produce correlated results.
+
+**Same seed, same packs only on the same compiler.** `std::mt19937` produces the same raw numbers everywhere, but the standard leaves the algorithm of distributions like `std::uniform_real_distribution` up to each library, so GCC and MSVC can turn the same seed into different rolls. The unit tests therefore never check exact roll results. They use tables with a certain outcome, compare two openers given the same seed, or check that rarity frequencies over 1,000,000 rolls land within 5 standard deviations of the advertised odds. A seed printed by `odds_demo` repeats a run on the same build only.
 
 ## 8. Persistence Design
 
@@ -158,7 +185,7 @@ Weighted tables (like the generic example above) normalize to probabilities the 
 
 1. Pack asset appears; on tap/click, 9 `CardDelegate` items animate out from the pack using a `Behavior on x/y` or `ParallelAnimation`, fanning into position.
 2. Cards flip face-up one at a time (sequenced via `SequentialAnimation` + `PauseAnimation` between each), using a `RotationAnimation` on the `y` axis with a texture swap at 90°.
-3. On flip completion, if the revealed card is foil: trigger a QML `ParticleSystem` (sparkle) + emit a signal to C++ to play the chime SFX via miniaudio.
+3. On flip completion, if the revealed card's rarity is a foil rarity (e.g. Super/Ultra/Secret Rare): trigger a QML `ParticleSystem` (sparkle) + emit a signal to C++ to play the chime SFX via miniaudio.
 4. On full reveal, C++ backend triggers autosave (feature 6) before returning to binder/menu.
 5. Binder page turns (`BinderView.qml`) use a `PathView` or `SwipeView` with a page-curl-style `Transition` between pages.
 
@@ -166,18 +193,18 @@ Weighted tables (like the generic example above) normalize to probabilities the 
 
 Written as incremental, independently-committable stages — each stage should end with something that builds, runs, and can be pushed to GitHub before moving to the next. Suggested as a rough order; adjust pace as comfort with C++ grows.
 
-| Stage | Goal | New C++/tooling concepts introduced |
-|---|---|---|
-| 0 | Repo scaffold: CMake "hello world" Qt Quick window, GitHub repo + Actions CI building on Windows & Linux | CMake basics, Qt/QML project structure, CI config |
-| 1 | Odds Engine as standalone library + GoogleTest unit tests, no UI at all (console print of simulated pulls) | Classes, structs, `std::vector`, RNG (`<random>`), unit testing |
-| 2 | Sync Service: fetch + cache one set's card data + images from ygoprodeck to local SQLite/disk | HTTP client usage, JSON parsing, file I/O, error handling |
-| 3 | Collection/Persistence layer: SQLite schema, add/query owned cards, atomic save file writes | RAII, smart pointers, exception safety, SQLite C++ wrapper |
-| 4 | Basic QML binder view (static, non-paged) rendering cached card images from the collection model | Qt model/view (`QAbstractListModel`), C++/QML interop |
-| 5 | Paged flip-through binder UI | `PathView`/`SwipeView`, QML transitions |
-| 6 | Pack-opening animation (no VFX/SFX yet) — cards slide out and flip | QML `SequentialAnimation`, signals/slots between QML and C++ |
-| 7 | Sparkle VFX + SFX on foil reveal | QML `ParticleSystem`, miniaudio integration |
-| 8 | Autosave wiring + full save/load round-trip testing | Integration testing, schema versioning in practice |
-| 9 | Polish pass: multiple sets, incremental odds tables added, packaging (portable zip / AppImage) | Deployment tooling (`windeployqt`, AppImage), packaging |
+| Stage | Goal | New C++/tooling concepts introduced | Status |
+|---|---|---|---|
+| 0 | Repo scaffold: CMake "hello world" Qt Quick window, GitHub repo + Actions CI building on Windows & Linux | CMake basics, Qt/QML project structure, CI config | ✅ Done |
+| 1 | Odds Engine as standalone library + GoogleTest unit tests, no UI at all (console print of simulated pulls) | Classes, structs, `std::vector`, RNG (`<random>`), unit testing | ✅ Done |
+| 2 | Sync Service: fetch + cache one set's card data + images from ygoprodeck to local SQLite/disk | HTTP client usage, JSON parsing, file I/O, error handling |  |
+| 3 | Collection/Persistence layer: SQLite schema, add/query owned cards, atomic save file writes | RAII, smart pointers, exception safety, SQLite C++ wrapper |  |
+| 4 | Basic QML binder view (static, non-paged) rendering cached card images from the collection model | Qt model/view (`QAbstractListModel`), C++/QML interop |  |
+| 5 | Paged flip-through binder UI | `PathView`/`SwipeView`, QML transitions |  |
+| 6 | Pack-opening animation (no VFX/SFX yet) — cards slide out and flip | QML `SequentialAnimation`, signals/slots between QML and C++ |  |
+| 7 | Sparkle VFX + SFX on foil reveal | QML `ParticleSystem`, miniaudio integration |  |
+| 8 | Autosave wiring + full save/load round-trip testing | Integration testing, schema versioning in practice |  |
+| 9 | Polish pass: multiple sets, incremental odds tables added, packaging (portable zip / AppImage) | Deployment tooling (`windeployqt`, AppImage), packaging |  |
 
 ## 11. Suggested Repo & Workflow
 
@@ -205,8 +232,13 @@ Written as incremental, independently-committable stages — each stage should e
 - [x] Dependency management mode — vcpkg manifest mode confirmed.
 - [x] First per-set odds table — LOB provided (Section 7); validates the "1 in N + remainder" schema pattern for future sets.
 - [x] Save file location convention — OS-standard paths confirmed (Section 8).
-- [ ] Additional set odds tables to be supplied incrementally as they're provided — each new set should reuse the LOB schema pattern (weighted table *or* "1 in N" odds with a remainder entry, whichever matches the source odds; both resolve to one probability table and a single roll).
+- [ ] Additional set odds tables to be supplied incrementally as they're provided — each new set should reuse the LOB schema pattern ("1 in N" odds with one remainder entry, resolved to one probability table and a single roll).
 - [x] `.gitignore` excludes the local SQLite catalog cache (`*.db`) in addition to `*.sav` — it's regenerable via Sync Service and shouldn't be committed.
+- [ ] Reject duplicate rarity names within one table at load time (currently accepted; noticed in Stage 1).
+- [ ] Which rarities are foil, per set (needed in Stage 7): likely a `foil_rarities` list in the set JSON (see "Foil is a property of rarity" in Section 7).
+- [ ] Turn on the `ygo_warnings` target (and so warnings-as-errors in CI) for the Qt app once it has real C++ code (Stage 4).
+- [ ] Move Windows CI from Qt 6.10.3 to 6.12 once aqtinstall supports Qt's new Windows download layout (see the comment in `ci.yml`).
+- [ ] Optional learning exercises from Stage 1: model `RawRarityEntry` with `std::variant`; replace the cumulative walk in `rollSlot` with `std::discrete_distribution`.
 
 ---
 *This document reflects design decisions made through planning; treat as a living reference — update it as stages are completed and decisions evolve.*
