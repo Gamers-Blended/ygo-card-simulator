@@ -82,7 +82,8 @@ bool getBool(const json& object, std::string_view key, std::string_view where)
     return value.get<bool>();
 }
 
-const json& getArray(const json& object, std::string_view key, std::string_view where)
+// require... checks a value and hands back the same json; get... checks it and converts it to a C++ type
+const json& requireArray(const json& object, std::string_view key, std::string_view where)
 {
     const json& value = requireField(object, key, where);
     if (!value.is_array()) {
@@ -131,7 +132,7 @@ RawSlotTable parseSlot(const json& slot, std::string_view where)
 
     RawSlotTable raw{.slotIndex = getInt(slot, "slot_index", where)};
 
-    const json& table = getArray(slot, "table", where);
+    const json& table = requireArray(slot, "table", where);
     raw.entries.reserve(table.size());
     for (std::size_t i = 0; i < table.size(); ++i) {
         raw.entries.push_back(parseEntry(table[i], std::format("{}.table[{}]", where, i)));
@@ -162,7 +163,7 @@ PackConfig parsePackConfig(std::string_view jsonText)
         .fillerPool = getString(root, "filler_pool", kRoot),
     };
 
-    const json& slots = getArray(root, "guarantee_slots", kRoot);
+    const json& slots = requireArray(root, "guarantee_slots", kRoot);
     config.guaranteeSlots.reserve(slots.size());
     for (std::size_t i = 0; i < slots.size(); ++i) {
         // Parse to the raw form first, then normalize, the same path a hand-built table takes
