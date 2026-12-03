@@ -87,6 +87,8 @@ target_include_directories(ygo_catalog INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/src
 # Sync Service: downloads card data and images from ygoprodeck and caches them locally (design doc Section 2)
 # Kept free of Qt like ygo_odds, so it can be tested and run from the console
 add_library(ygo_sync STATIC
+    src/sync/CardCache.cpp
+    src/sync/CardCache.h
     src/sync/CardInfoParser.cpp
     src/sync/CardInfoParser.h
     src/sync/SyncError.h

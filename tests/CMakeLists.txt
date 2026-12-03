@@ -20,6 +20,7 @@ target_compile_definitions(odds_tests PRIVATE YGO_DATA_DIR="${CMAKE_SOURCE_DIR}/
 
 # Sync Service tests: a separate program, so it links only ygo_sync and doesn't need the odds engine
 add_executable(sync_tests
+    sync/CardCacheTests.cpp
     sync/CardInfoParserTests.cpp
 )
 target_link_libraries(sync_tests PRIVATE ygo_sync ygo_warnings GTest::gtest_main)
