@@ -76,6 +76,26 @@ target_link_libraries(ygo_odds PRIVATE ygo_warnings)
 # so programs linking ygo_odds don't get (or need) the JSON include path
 target_link_libraries(ygo_odds PRIVATE nlohmann_json::nlohmann_json)
 
+# Card catalog: app's own Card type, no Qt
+# Header-only for now, so an INTERFACE library: it compiles nothing itself, it only hands its include
+# path to whatever links it. Stage 3 adds SQLite code and makes it a STATIC library.
+add_library(ygo_catalog INTERFACE
+    src/catalog/Card.h
+)
+target_include_directories(ygo_catalog INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+
+# Sync Service: downloads card data and images from ygoprodeck and caches them locally (design doc Section 2)
+# Kept free of Qt like ygo_odds, so it can be tested and run from the console
+add_library(ygo_sync STATIC
+    src/sync/CardInfoParser.cpp
+    src/sync/CardInfoParser.h
+    src/sync/SyncError.h
+)
+target_include_directories(ygo_sync PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+# PUBLIC: CardInfoParser.h returns catalog::Card, so anything including it needs catalog/Card.h too
+target_link_libraries(ygo_sync PUBLIC ygo_catalog)
+target_link_libraries(ygo_sync PRIVATE ygo_warnings nlohmann_json::nlohmann_json)
+
 # Console demo: prints simulated pulls, no UI
 add_executable(odds_demo src/odds_demo/main.cpp)
 target_link_libraries(odds_demo PRIVATE ygo_odds ygo_warnings)
