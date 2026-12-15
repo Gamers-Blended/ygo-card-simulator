@@ -98,6 +98,14 @@ target_include_directories(ygo_sync PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(ygo_sync PUBLIC ygo_catalog)
 target_link_libraries(ygo_sync PRIVATE ygo_warnings nlohmann_json::nlohmann_json)
 
+# Persistence: works out where the app keeps its files; Stage 3 adds save files here. No Qt
+add_library(ygo_persistence STATIC
+    src/persistence/DataFolder.cpp
+    src/persistence/DataFolder.h
+)
+target_include_directories(ygo_persistence PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(ygo_persistence PRIVATE ygo_warnings)
+
 # Console demo: prints simulated pulls, no UI
 add_executable(odds_demo src/odds_demo/main.cpp)
 target_link_libraries(odds_demo PRIVATE ygo_odds ygo_warnings)

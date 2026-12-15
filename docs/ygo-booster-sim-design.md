@@ -63,12 +63,14 @@ ygoprodeck's API guide requires:
   /catalog       -> Local card database (SQLite), set/rarity metadata
   /odds          -> Pure, engine-agnostic pack odds simulation (unit-testable, no Qt dependency)
   /collection    -> Binder model exposed to QML (QAbstractListModel), card counts, pagination
-  /persistence   -> .sav read/write, atomic writes, schema versioning
+  /persistence   -> Per-OS data folder, .sav read/write, atomic writes, schema versioning
   /audio         -> SFX playback (foil reveal, card flip), triggered from C++ on QML signals
   /app           -> Main.cpp, QQmlApplicationEngine setup, context property registration
   /odds_demo     -> Console program: loads a set config, opens packs, prints rarity totals (no Qt)
 /tests
   /odds          -> GoogleTest suites for src/odds, one file per source file (odds_tests)
+  /sync          -> GoogleTest suites for src/sync (sync_tests)
+  /persistence   -> GoogleTest suites for src/persistence (persistence_tests)
 /qml
   Main.qml            -> App shell / navigation
   BinderPage.qml       -> 3x3 grid, one binder page
@@ -178,7 +180,7 @@ A pack's layout is also rejected with `ConfigError` if it has no cards, if `fill
 - **Versioning:** schema version present from v1, with a migration path for future field additions.
 - **Save file location (OS-standard convention):**
   - **Windows:** `%APPDATA%\YgoBoosterSim\` (i.e. `C:\Users\<user>\AppData\Roaming\YgoBoosterSim\`) — standard per-user application data location on Windows.
-  - **Linux:** `$XDG_DATA_HOME/ygo-booster-sim/`, falling back to `~/.local/share/ygo-booster-sim/` when `XDG_DATA_HOME` is unset — the XDG Base Directory spec convention followed by most modern Linux apps.
+  - **Linux:** `$XDG_DATA_HOME/ygo-booster-sim/`, falling back to `~/.local/share/ygo-booster-sim/` when `XDG_DATA_HOME` is unset, empty or a relative path (the spec says to ignore those) — the XDG Base Directory spec convention followed by most modern Linux apps.
   - Both cases: create the directory on first run if it doesn't exist; store the `.sav` file and the local SQLite card-catalog cache in this same directory (separate files, not one blob) so a corrupted save doesn't require re-syncing the entire card database.
 
 ## 9. Animation Sequence (Feature 5, QML-specific)

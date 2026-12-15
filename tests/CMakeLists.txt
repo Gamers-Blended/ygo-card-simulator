@@ -1,4 +1,4 @@
-# Unit tests for the odds engine and Sync Service, using GoogleTest from vcpkg (vcpkg.json)
+# Unit tests for the odds engine, Sync Service and persistence, using GoogleTest from vcpkg (vcpkg.json)
 # Paths in this file are relative to tests/
 
 # CONFIG = use the GTestConfig.cmake file vcpkg installed, which defines the GTest:: targets
@@ -25,6 +25,12 @@ add_executable(sync_tests
 )
 target_link_libraries(sync_tests PRIVATE ygo_sync ygo_warnings GTest::gtest_main)
 
+# Persistence tests
+add_executable(persistence_tests
+    persistence/DataFolderTests.cpp
+)
+target_link_libraries(persistence_tests PRIVATE ygo_persistence ygo_warnings GTest::gtest_main)
+
 # Registers each TEST() with CTest, so `ctest` can list, run and report them one by one
 include(GoogleTest)
 gtest_discover_tests(odds_tests
@@ -32,6 +38,10 @@ gtest_discover_tests(odds_tests
     DISCOVERY_TIMEOUT 30      # default 5s can time out on slow CI or under sanitizers
 )
 gtest_discover_tests(sync_tests
+    DISCOVERY_MODE PRE_TEST
+    DISCOVERY_TIMEOUT 30
+)
+gtest_discover_tests(persistence_tests
     DISCOVERY_MODE PRE_TEST
     DISCOVERY_TIMEOUT 30
 )
