@@ -91,6 +91,9 @@ add_library(ygo_sync STATIC
     src/sync/CardCache.h
     src/sync/CardInfoParser.cpp
     src/sync/CardInfoParser.h
+    src/sync/Downloader.cpp
+    src/sync/Downloader.h
+    src/sync/HttpClient.h
     src/sync/SyncError.h
 )
 target_include_directories(ygo_sync PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)

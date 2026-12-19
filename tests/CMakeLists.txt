@@ -22,6 +22,8 @@ target_compile_definitions(odds_tests PRIVATE YGO_DATA_DIR="${CMAKE_SOURCE_DIR}/
 add_executable(sync_tests
     sync/CardCacheTests.cpp
     sync/CardInfoParserTests.cpp
+    sync/DownloaderTests.cpp
+    sync/FakeHttpClient.h
 )
 target_link_libraries(sync_tests PRIVATE ygo_sync ygo_warnings GTest::gtest_main)
 
